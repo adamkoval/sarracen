@@ -45,14 +45,18 @@ def _read_capture_pattern(fp: IO, swap_endian: bool) -> Tuple[Type[np.generic],
         r1 = fp.read(def_real_dtype().itemsize)
         i2 = fp.read(def_int_dtype().itemsize)
 
-        i1 = np.frombuffer(i1, count=1, dtype=def_int_dtype)[0]
-        r1 = np.frombuffer(r1, count=1, dtype=def_real_dtype)[0]
-        i2 = np.frombuffer(i2, count=1, dtype=def_int_dtype)[0]
+        i1 = np.frombuffer(i1, count=1, dtype=def_int_dtype)
+        r1 = np.frombuffer(r1, count=1, dtype=def_real_dtype)
+        i2 = np.frombuffer(i2, count=1, dtype=def_int_dtype)
 
         if swap_endian:
-            i1.byteswap(inplace=True)
-            r1.byteswap(inplace=True)
-            i2.byteswap(inplace=True)
+            i1 = i1.byteswap()
+            r1 = r1.byteswap()
+            i2 = i2.byteswap()
+
+        i1 = i1[0]
+        r1 = r1[0]
+        i2 = i2[0]
 
         if (i1 == def_int_dtype(60769)
                 and i2 == def_int_dtype(60878)
@@ -66,21 +70,24 @@ def _read_capture_pattern(fp: IO, swap_endian: bool) -> Tuple[Type[np.generic],
     if (i1 != def_int_dtype(60769)
             or i2 != def_int_dtype(60878)
             or r1 != def_real_dtype(i2)):
+        print(i1, r1, i2)
         raise AssertionError("Could not determine default int or float "
                              "precision (i1, r1, i2 mismatch). "
                              "Is this a Phantom data file?")
 
     # iversion -- we don't actually check this
     iversion = fp.read(def_int_dtype().itemsize)
-    iversion = np.frombuffer(iversion, count=1, dtype=def_int_dtype)[0]
+    iversion = np.frombuffer(iversion, count=1, dtype=def_int_dtype)
     if swap_endian:
-        iversion.byteswap(inplace=True)
+        iversion = iversion.byteswap()
+    iversion = iversion[0]
 
     # integer 3 == 690706
     i3 = fp.read(def_int_dtype().itemsize)
-    i3 = np.frombuffer(i3, count=1, dtype=def_int_dtype)[0]
+    i3 = np.frombuffer(i3, count=1, dtype=def_int_dtype)
     if swap_endian:
-        i3.byteswap(inplace=True)
+        i3 = i3.byteswap()
+    i3 = i3[0]
     if i3 != def_int_dtype(690706):
         raise AssertionError("Capture pattern error. i3 mismatch. "
                              "Is this a Phantom data file?")
@@ -119,9 +126,10 @@ def _rename_duplicates(keys: list) -> list:
 def _read_global_header_block(fp: IO,
                               dtype: Type[np.generic],
                               swap_endian: bool) -> Tuple[list, list]:
-    nvars = np.frombuffer(_read_fortran_block(fp, 4), dtype=np.int32)[0]
+    nvars = np.frombuffer(_read_fortran_block(fp, 4), dtype=np.int32)
     if swap_endian:
-        nvars.byteswap(inplace=True)
+        nvars = nvars.byteswap()
+    nvars = nvars[0]
 
     keys = []
     data = []
@@ -134,7 +142,7 @@ def _read_global_header_block(fp: IO,
         raw_data = _read_fortran_block(fp, dtype().itemsize*nvars)
         data_arr = np.frombuffer(raw_data, count=nvars, dtype=dtype)
         if swap_endian:
-            data_arr.byteswap(inplace=True)
+            data_arr = data_arr.byteswap()
         data = list(data_arr)
 
     return keys, data
@@ -193,7 +201,7 @@ def _read_array_block(fp: IO,
             raw_data = _read_fortran_block(fp, dtype().itemsize * n)
             data: np.ndarray = np.frombuffer(raw_data, dtype=dtype)
             if swap_endian:
-                data.byteswap(inplace=True)
+                data = data.byteswap()
             df[tag] = data
 
     return df
@@ -204,9 +212,10 @@ def _read_array_blocks(fp: IO,
                        def_real_dtype: Type[np.generic],
                        swap_endian: bool) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """ Read particle data. Block 2 is always for sink particles?"""
-    nblocks = np.frombuffer(_read_fortran_block(fp, 4), dtype=np.int32)[0]
+    nblocks = np.frombuffer(_read_fortran_block(fp, 4), dtype=np.int32)
     if swap_endian:
-        nblocks.byteswap(inplace=True)
+        nblocks = nblocks.byteswap()
+    nblocks = nblocks[0]
 
     n: List[int] = []
     nums: List[np.ndarray] = []
@@ -214,11 +223,12 @@ def _read_array_blocks(fp: IO,
     for i in range(0, nblocks):
         start_tag = fp.read(4)
 
-        n_val = np.frombuffer(fp.read(8), dtype=np.int64)[0]
+        n_val = np.frombuffer(fp.read(8), dtype=np.int64)
         nums_val = np.frombuffer(fp.read(32), count=8, dtype=np.int32)
         if swap_endian:
-            n_val.byteswap(inplace=True)
-            nums_val.byteswap(inplace=True)
+            n_val = n_val.byteswap()
+            nums_val = nums_val.byteswap()
+        n_val = n_val[0]
         n.append(n_val)
         nums.append(nums_val)
 
