@@ -21,6 +21,7 @@ def read_csv(*args: Any, **kwargs: Any) -> SarracenDataFrame:
 
     df.units = _get_units(df.columns.to_series())
     df.columns = _get_labels(df.columns.to_series())
+    df._identify_special_columns()
 
     return df
 
