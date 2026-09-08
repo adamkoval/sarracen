@@ -1,3 +1,4 @@
+import re
 from typing import IO, Tuple, Type, Union, List, overload, Literal
 
 import numpy as np
@@ -279,6 +280,52 @@ def _create_aprmass_column(df: pd.DataFrame,
     return df
 
 
+def get_column_units(df: pd.DataFrame, header_vars: dict) -> pd.Series:
+    """
+    Determine cgs unit conversion factors for each column of a
+    Phantom-derived dataframe. Can be called again any time columns
+    are added or removed, e.g.:
+
+    >>> sdf.calc_density()
+    >>> sdf.units = get_column_units(sdf, sdf.params)
+    """
+    udist = header_vars.get('udist', np.nan)
+    umass = header_vars.get('umass', np.nan)
+    utime = header_vars.get('utime', np.nan)
+    umagfd = header_vars.get('umagfd', np.nan)
+
+    unit_vel = udist / utime
+    unit_energy_per_mass = unit_vel ** 2
+    unit_density = umass / udist ** 3
+    unit_pressure = umass / (udist * utime ** 2)
+    unit_poten = umass * unit_vel ** 2
+
+    col_units = {
+        'x': udist, 'y': udist, 'z': udist,
+        'rx': udist, 'ry': udist, 'rz': udist,
+        'h': udist,
+        'm': umass, 'mass': umass,
+        'vx': unit_vel, 'vy': unit_vel, 'vz': unit_vel,
+        'rho': unit_density, 'density': unit_density,
+        'u': unit_energy_per_mass,
+        'pr': unit_pressure, 'pressure': unit_pressure,
+        'bx': umagfd, 'by': umagfd, 'bz': umagfd,
+        'poten': unit_poten,
+        'dt': utime,
+        'divv': 1.0 / utime,
+        'divvx': 1.0 / utime,
+        'curlvx': 1.0 / utime, 'curlvy': 1.0 / utime, 'curlvz': 1.0 / utime,
+        'itype': 1.0, 'iorig': 1.0, 'id': 1.0, 'apr_level': 1.0,
+    }
+
+    units = []
+    for col in df.columns:
+        key = re.sub(r'_\d+$', '', str(col)).lower()
+        units.append(col_units.get(key, np.nan))
+
+    return pd.Series(units)
+
+
 @overload
 def read_phantom(filename: str,
                  separate_types: None,
@@ -312,7 +359,9 @@ def read_phantom(filename: str,  # noqa: E302
 
     Global values stored in the dump file (time step, initial momentum, hfact,
     Courant factor, etc) are stored within the data frame in the dictionary
-    ``params``.
+    ``params``. Unit conversion factors (`udist`, `umass`, `utime`,
+    `umagfd`) are also used to populate the ``units`` attribute of the
+    returned SarracenDataFrame(s), on a per-column basis.
 
     Parameters
     ----------
@@ -380,6 +429,16 @@ def read_phantom(filename: str,  # noqa: E302
         else:  # create global mass parameter
             header_vars['mass'] = header_vars['massoftype']
 
+        def _make_sdf(data: pd.DataFrame,
+                      params: dict) -> SarracenDataFrame:
+            """ Build a SarracenDataFrame and attach unit information. """
+            sdf = SarracenDataFrame(data, params=params)
+            # unit conversion factors always come from the raw header
+            # values (udist/umass/utime/umagfd), regardless of any
+            # per-type 'mass' override used in `params`
+            sdf.units = get_column_units(sdf, header_vars)
+            return sdf
+
         df_list = []
         if separate_types == 'all':
             if 'itype' in df and df['itype'].nunique() > 1:
@@ -388,27 +447,24 @@ def read_phantom(filename: str,  # noqa: E302
                     mass_key = 'massoftype' if itype == 1 \
                         else f'massoftype_{itype}'
                     params = {**header_vars, **{"mass": header_vars[mass_key]}}
-                    df_list.append(SarracenDataFrame(group.dropna(axis=1),
-                                                     params=params))
+                    df_list.append(_make_sdf(group.dropna(axis=1), params))
             else:
-                df_list = [SarracenDataFrame(df, params=header_vars)]
+                df_list = [_make_sdf(df, header_vars)]
 
             if not df_sinks.empty:
                 params = {key: value for key, value in header_vars.items()
                           if key != 'mass'}
-                df_list.append(SarracenDataFrame(df_sinks,
-                                                 params=params))
+                df_list.append(_make_sdf(df_sinks, params))
 
         elif separate_types == 'sinks':
-            df_list = [SarracenDataFrame(df, params=header_vars)]
+            df_list = [_make_sdf(df, header_vars)]
             if not df_sinks.empty:
                 params = {key: value for key, value in header_vars.items()
                           if key != 'mass'}
-                df_list.append(SarracenDataFrame(df_sinks,
-                                                 params=params))
+                df_list.append(_make_sdf(df_sinks, params))
         else:
-            df_list = [SarracenDataFrame(pd.concat([df, df_sinks],
-                                                   ignore_index=True),
-                                         params=header_vars)]
+            df_list = [_make_sdf(pd.concat([df, df_sinks],
+                                           ignore_index=True),
+                                 header_vars)]
 
         return df_list[0] if len(df_list) == 1 else df_list
